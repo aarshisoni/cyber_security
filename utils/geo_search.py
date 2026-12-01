@@ -14,12 +14,32 @@ import xgboost as xgb
 
 from config import CYBER_AXIS, FEATURES_PATH, FRAUD_MODEL_PATH, cyber_layout
 from utils.data_loader import load_paysim
-from utils.styles import _clean_html, kpi_card, section_divider, stat_badge, info_row
+from utils.styles import _clean_html, info_row, kpi_card, section_divider, stat_badge
 
 # Built-in curated real-world places for instant lookup + rich sub-area anchors
 KNOWN_PLACES = {
+    "united states": {
+        "name": "United States",
+        "short_name": "United States",
+        "lat": 39.8283,
+        "lon": -98.5795,
+        "zoom": 3.6,
+        "lat_span": 10.0,
+        "lon_span": 18.0,
+        "is_chicago": False,
+        "sub_areas": [
+            ("Chicago, IL", 41.8781, -87.6298),
+            ("New York, NY", 40.7128, -74.0060),
+            ("Los Angeles, CA", 34.0522, -118.2437),
+            ("Houston, TX", 29.7604, -95.3698),
+            ("San Francisco, CA", 37.7749, -122.4194),
+            ("Seattle, WA", 47.6062, -122.3321),
+            ("Miami, FL", 25.7617, -80.1918),
+            ("Atlanta, GA", 33.7490, -84.3880),
+        ],
+    },
     "chicago": {
-        "name": "Chicago, Illinois, USA",
+        "name": "Chicago, Illinois, United States",
         "short_name": "Chicago",
         "lat": 41.8781,
         "lon": -87.6298,
@@ -128,6 +148,26 @@ KNOWN_PLACES = {
             ("Bhamori", 22.7438, 75.8849),
         ],
     },
+    "prestige, vijay nagar, indore": {
+        "name": "Prestige Institute of Management and Research, Vijay Nagar, Indore, Madhya Pradesh, India",
+        "short_name": "Prestige, Vijay Nagar",
+        "lat": 22.7543,
+        "lon": 75.9024,
+        "zoom": 14.8,
+        "lat_span": 0.008,
+        "lon_span": 0.008,
+        "is_chicago": False,
+        "sub_areas": [
+            ("Prestige Campus (Scheme 74C)", 22.7543, 75.9024),
+            ("Scheme 54 PU4", 22.7524, 75.8959),
+            ("Bombay Hospital Square", 22.7574, 75.9035),
+            ("Vijay Nagar Square", 22.7533, 75.8937),
+            ("Satya Sai Square", 22.7582, 75.8975),
+            ("Brilliant Convention Center", 22.7611, 75.8842),
+            ("Meghdoot Garden", 22.7512, 75.8891),
+            ("Scheme 78", 22.7652, 75.8946),
+        ],
+    },
     "mumbai": {
         "name": "Mumbai, Maharashtra, India",
         "short_name": "Mumbai",
@@ -194,22 +234,83 @@ KNOWN_ALIASES = {
     "vijay nagar indore": "vijay nagar",
     "vijay nagar, indore": "vijay nagar",
     "vijaynagar": "vijay nagar",
+    "prestige vijay nagar indore": "prestige, vijay nagar, indore",
+    "prestige institute vijay nagar indore": "prestige, vijay nagar, indore",
+    "prestige institute, vijay nagar, indore": "prestige, vijay nagar, indore",
     "new delhi": "delhi",
     "bangalore": "bengaluru",
     "chicago, il": "chicago",
-    "chicago (default)": "chicago",
+    "usa": "united states",
+    "us": "united states",
 }
 
-PRESET_LABELS = [
-    "Chicago (Default)",
-    "India",
-    "Indore",
-    "Bhopal",
-    "Vijay Nagar, Indore",
-    "Mumbai",
-    "Delhi",
-    "Bengaluru",
-]
+# Country -> State/City cascading Quick Jump hierarchy (Country dropdown contains ONLY country names)
+COUNTRY_HIERARCHY = {
+    "United States": [
+        ("Illinois — Chicago", "chicago"),
+        ("All United States (Country View)", "united states"),
+        ("New York — New York City", "New York City, New York, United States"),
+        ("California — Los Angeles", "Los Angeles, California, United States"),
+        ("California — San Francisco", "San Francisco, California, United States"),
+        ("Texas — Houston", "Houston, Texas, United States"),
+        ("Washington — Seattle", "Seattle, Washington, United States"),
+    ],
+    "India": [
+        ("All India (Country View)", "india"),
+        ("Madhya Pradesh — Indore", "indore"),
+        ("Madhya Pradesh — Vijay Nagar, Indore", "vijay nagar"),
+        ("Madhya Pradesh — Prestige, Vijay Nagar, Indore", "prestige, vijay nagar, indore"),
+        ("Madhya Pradesh — Bhopal", "bhopal"),
+        ("Madhya Pradesh — Ujjain", "Ujjain, Madhya Pradesh, India"),
+        ("Madhya Pradesh — Gwalior", "Gwalior, Madhya Pradesh, India"),
+        ("Madhya Pradesh — Jabalpur", "Jabalpur, Madhya Pradesh, India"),
+        ("Delhi — New Delhi", "delhi"),
+        ("Maharashtra — Mumbai", "mumbai"),
+        ("Maharashtra — Pune", "Pune, Maharashtra, India"),
+        ("Karnataka — Bengaluru", "bengaluru"),
+        ("Telangana — Hyderabad", "Hyderabad, Telangana, India"),
+        ("Tamil Nadu — Chennai", "Chennai, Tamil Nadu, India"),
+        ("Rajasthan — Jaipur", "Jaipur, Rajasthan, India"),
+        ("Gujarat — Ahmedabad", "Ahmedabad, Gujarat, India"),
+        ("Uttar Pradesh — Lucknow", "Lucknow, Uttar Pradesh, India"),
+        ("West Bengal — Kolkata", "Kolkata, West Bengal, India"),
+    ],
+    "United Kingdom": [
+        ("All United Kingdom (Country View)", "United Kingdom"),
+        ("England — London", "London, United Kingdom"),
+        ("England — Manchester", "Manchester, United Kingdom"),
+        ("Scotland — Edinburgh", "Edinburgh, Scotland, United Kingdom"),
+    ],
+    "Canada": [
+        ("All Canada (Country View)", "Canada"),
+        ("Ontario — Toronto", "Toronto, Ontario, Canada"),
+        ("British Columbia — Vancouver", "Vancouver, British Columbia, Canada"),
+        ("Quebec — Montreal", "Montreal, Quebec, Canada"),
+    ],
+    "Australia": [
+        ("All Australia (Country View)", "Australia"),
+        ("New South Wales — Sydney", "Sydney, Australia"),
+        ("Victoria — Melbourne", "Melbourne, Australia"),
+        ("Queensland — Brisbane", "Brisbane, Australia"),
+    ],
+    "Germany": [
+        ("All Germany (Country View)", "Germany"),
+        ("Berlin — Berlin", "Berlin, Germany"),
+        ("Bavaria — Munich", "Munich, Germany"),
+        ("Hesse — Frankfurt", "Frankfurt, Germany"),
+    ],
+    "Singapore": [
+        ("Singapore (Country View)", "Singapore"),
+        ("Central Region — Marina Bay", "Marina Bay, Singapore"),
+    ],
+    "United Arab Emirates": [
+        ("All United Arab Emirates (Country View)", "United Arab Emirates"),
+        ("Dubai — Dubai", "Dubai, United Arab Emirates"),
+        ("Abu Dhabi — Abu Dhabi", "Abu Dhabi, United Arab Emirates"),
+    ],
+}
+
+COUNTRY_NAMES = list(COUNTRY_HIERARCHY.keys())
 
 MAP_STYLE_OPTIONS = {
     "Real-World Street Map (OpenStreetMap)": "open-street-map",
@@ -227,14 +328,14 @@ PLOTLY_MAP_CONFIG = {"scrollZoom": True, "displayModeBar": True}
 
 
 def _zoom_from_bbox(bbox) -> tuple[float, float, float]:
-    """Compute sensible (zoom, lat_span, lon_span) from Nominatim [south, north, west, east]."""
+    """Compute sensible (zoom, lat_span, lon_span) from [south, north, west, east]."""
     try:
         south, north, west, east = [float(x) for x in bbox]
         lat_diff = abs(north - south)
         lon_diff = abs(east - west)
         span = max(lat_diff, lon_diff)
     except Exception:
-        return 11.5, 0.05, 0.05
+        return 12.2, 0.03, 0.03
 
     if span > 15:
         zoom = 4.2
@@ -249,11 +350,21 @@ def _zoom_from_bbox(bbox) -> tuple[float, float, float]:
     elif span > 0.03:
         zoom = 12.8
     else:
-        zoom = 13.8
+        zoom = 14.2
 
-    lat_span = max(0.014, min(lat_diff / 2.2, 8.0))
-    lon_span = max(0.014, min(lon_diff / 2.2, 8.0))
+    lat_span = max(0.010, min(lat_diff / 2.2, 8.0))
+    lon_span = max(0.010, min(lon_diff / 2.2, 8.0))
     return zoom, lat_span, lon_span
+
+
+def _build_local_sub_areas(short: str, lat: float, lon: float, lat_span: float, lon_span: float) -> list:
+    return [
+        (f"{short} Central", lat, lon),
+        (f"{short} North", lat + lat_span * 0.45, lon),
+        (f"{short} South", lat - lat_span * 0.45, lon),
+        (f"{short} East", lat, lon + lon_span * 0.45),
+        (f"{short} West", lat, lon - lon_span * 0.45),
+    ]
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -262,9 +373,9 @@ def _nominatim_lookup(query: str):
     try:
         resp = requests.get(
             "https://nominatim.openstreetmap.org/search",
-            params={"q": query, "format": "json", "limit": 1, "addressdetails": 1},
+            params={"q": query, "format": "json", "limit": 3, "addressdetails": 1},
             headers={"User-Agent": "CyberSight-GeospatialAnalytics/1.0"},
-            timeout=8,
+            timeout=7,
         )
         resp.raise_for_status()
         results = resp.json()
@@ -276,6 +387,7 @@ def _nominatim_lookup(query: str):
         short = display_name.split(",")[0].strip() or query.strip()
         lat = float(r["lat"])
         lon = float(r["lon"])
+        matches = [item.get("display_name", "") for item in results if item.get("display_name")]
         return {
             "found": True,
             "name": display_name,
@@ -286,14 +398,70 @@ def _nominatim_lookup(query: str):
             "lat_span": lat_span,
             "lon_span": lon_span,
             "is_chicago": "chicago" in display_name.lower(),
-            "sub_areas": [
-                (f"{short} Central", lat, lon),
-                (f"{short} North", lat + lat_span * 0.45, lon),
-                (f"{short} South", lat - lat_span * 0.45, lon),
-                (f"{short} East", lat, lon + lon_span * 0.45),
-                (f"{short} West", lat, lon - lon_span * 0.45),
-            ],
+            "sub_areas": _build_local_sub_areas(short, lat, lon, lat_span, lon_span),
             "source": "OpenStreetMap Nominatim",
+            "matches": matches,
+        }
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _photon_lookup(query: str):
+    """Query Photon (OpenStreetMap fuzzy geocoder) for landmarks, colleges, malls, and local streets."""
+    try:
+        resp = requests.get(
+            "https://photon.komoot.io/api/",
+            params={"q": query, "limit": 5},
+            headers={"User-Agent": "CyberSight-GeospatialAnalytics/1.0"},
+            timeout=7,
+        )
+        resp.raise_for_status()
+        features = resp.json().get("features", [])
+        if not features:
+            return None
+
+        best = features[0]
+        props = best.get("properties", {})
+        coords = best.get("geometry", {}).get("coordinates", [])
+        if len(coords) < 2:
+            return None
+
+        lon, lat = float(coords[0]), float(coords[1])
+        extent = props.get("extent")
+        if extent and len(extent) == 4:
+            # Photon extent: [min_lon, max_lat, max_lon, min_lat]
+            zoom, lat_span, lon_span = _zoom_from_bbox([extent[3], extent[1], extent[0], extent[2]])
+        else:
+            osm_val = str(props.get("osm_value", "")).lower()
+            is_poi = osm_val in {"college", "university", "school", "mall", "hospital", "hotel", "park"}
+            zoom = 14.5 if is_poi else 13.0
+            lat_span, lon_span = (0.010, 0.010) if is_poi else (0.025, 0.025)
+
+        parts = [props.get(k) for k in ("name", "street", "district", "city", "state", "country") if props.get(k)]
+        display_name = ", ".join(dict.fromkeys(parts)) or query
+        short = props.get("name") or display_name.split(",")[0].strip() or query.strip()
+
+        matches = []
+        for feat in features:
+            p = feat.get("properties", {})
+            m_parts = [p.get(k) for k in ("name", "city", "state", "country") if p.get(k)]
+            if m_parts:
+                matches.append(", ".join(dict.fromkeys(m_parts)))
+
+        return {
+            "found": True,
+            "name": display_name,
+            "short_name": short,
+            "lat": lat,
+            "lon": lon,
+            "zoom": zoom,
+            "lat_span": lat_span,
+            "lon_span": lon_span,
+            "is_chicago": "chicago" in display_name.lower(),
+            "sub_areas": _build_local_sub_areas(short, lat, lon, lat_span, lon_span),
+            "source": "OpenStreetMap Photon",
+            "matches": matches,
         }
     except Exception:
         return None
@@ -308,7 +476,7 @@ def geocode_place(query: str) -> dict:
         loc["source"] = "Built-in Chicago Dataset"
         return loc
 
-    key = cleaned.lower()
+    key = " ".join(cleaned.lower().split())
     key = KNOWN_ALIASES.get(key, key)
     if key in KNOWN_PLACES:
         loc = dict(KNOWN_PLACES[key])
@@ -316,9 +484,34 @@ def geocode_place(query: str) -> dict:
         loc["source"] = "Built-in Chicago Dataset" if loc["is_chicago"] else "Geo-Indexed Real-World Location"
         return loc
 
+    # 1) Exact / standard OpenStreetMap Nominatim lookup
     nom = _nominatim_lookup(cleaned)
     if nom:
         return nom
+
+    # 2) Fuzzy Photon lookup on full query
+    phot = _photon_lookup(cleaned)
+    if phot:
+        return phot
+
+    # 3) Multi-part landmark relaxation (e.g., "prestige, vijay nagar, indore" -> "prestige indore")
+    parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+    if len(parts) >= 2:
+        landmark_city = f"{parts[0]} {parts[-1]}"
+        phot_lc = _photon_lookup(landmark_city)
+        if phot_lc:
+            return phot_lc
+
+        # Progressive fallback to broader area/city while preserving searched name
+        for i in range(1, len(parts)):
+            sub_query = ", ".join(parts[i:])
+            sub_loc = geocode_place(sub_query)
+            if sub_loc.get("found"):
+                sub_loc = dict(sub_loc)
+                sub_loc["name"] = f"{parts[0]} ({sub_loc['name']})"
+                sub_loc["short_name"] = parts[0]
+                sub_loc["source"] = f"{sub_loc.get('source', 'OpenStreetMap')} (Area Match)"
+                return sub_loc
 
     return {"found": False, "query": cleaned}
 
@@ -380,7 +573,6 @@ def get_place_fraud_transactions(
     fraud_pool = co_tr[co_tr["isFraud"] == 1]
     legit_pool = co_tr[co_tr["isFraud"] == 0]
 
-    # Balanced place sample: real fraud signals + legitimate baseline
     n_fraud_pick = min(len(fraud_pool), max(40, int(n_tx * (0.28 + 0.14 * (seed % 5) / 4.0))))
     n_legit_pick = min(len(legit_pool), n_tx - n_fraud_pick)
 
@@ -397,11 +589,10 @@ def get_place_fraud_transactions(
         "TRANSFER": "Bank Transfer (TRANSFER)",
     })
 
-    # Assign spatial anchors inside the searched location
     anchors = list(sub_areas) if sub_areas else [(place_key, lat, lon)]
     idx = rng.integers(0, len(anchors), size=len(samp))
-    jitter_scale_lat = max(0.002, lat_span * (0.18 if len(anchors) > 1 else 0.55))
-    jitter_scale_lon = max(0.002, lon_span * (0.18 if len(anchors) > 1 else 0.55))
+    jitter_scale_lat = max(0.0012, lat_span * (0.18 if len(anchors) > 1 else 0.55))
+    jitter_scale_lon = max(0.0012, lon_span * (0.18 if len(anchors) > 1 else 0.55))
 
     samp["area"] = [anchors[i][0] for i in idx]
     samp["latitude"] = np.array([anchors[i][1] for i in idx]) + rng.normal(0, jitter_scale_lat, len(samp))
@@ -429,8 +620,8 @@ def build_place_crime_points(
 
     anchors = loc.get("sub_areas") or [(loc["short_name"], loc["lat"], loc["lon"])]
     idx = rng.integers(0, len(anchors), size=len(samp))
-    j_lat = max(0.0025, loc["lat_span"] * (0.20 if len(anchors) > 1 else 0.55))
-    j_lon = max(0.0025, loc["lon_span"] * (0.20 if len(anchors) > 1 else 0.55))
+    j_lat = max(0.0015, loc["lat_span"] * (0.20 if len(anchors) > 1 else 0.55))
+    j_lon = max(0.0015, loc["lon_span"] * (0.20 if len(anchors) > 1 else 0.55))
 
     samp["area"] = [anchors[i][0] for i in idx]
     samp["latitude"] = np.array([anchors[i][1] for i in idx]) + rng.normal(0, j_lat, len(samp))
@@ -450,8 +641,8 @@ def build_place_hotspot_grid(base_grid_df: pd.DataFrame, loc: dict) -> pd.DataFr
 
     anchors = loc.get("sub_areas") or [(loc["short_name"], loc["lat"], loc["lon"])]
     idx = rng.integers(0, len(anchors), size=len(samp))
-    j_lat = max(0.0025, loc["lat_span"] * (0.22 if len(anchors) > 1 else 0.55))
-    j_lon = max(0.0025, loc["lon_span"] * (0.22 if len(anchors) > 1 else 0.55))
+    j_lat = max(0.0015, loc["lat_span"] * (0.22 if len(anchors) > 1 else 0.55))
+    j_lon = max(0.0015, loc["lon_span"] * (0.22 if len(anchors) > 1 else 0.55))
 
     samp["area"] = [anchors[i][0] for i in idx]
     samp["lat_bin"] = np.array([anchors[i][1] for i in idx]) + rng.normal(0, j_lat, len(samp))
@@ -460,22 +651,43 @@ def build_place_hotspot_grid(base_grid_df: pd.DataFrame, loc: dict) -> pd.DataFr
 
 
 def render_location_search_bar(key_prefix: str = "geo") -> tuple[dict, str, str, str]:
-    """Render the shared real-world place search bar, layer filter, and map style controls."""
-    c_search, c_preset, c_layer, c_style = st.columns([2.3, 1.5, 1.7, 1.6], gap="small")
+    """Render the Search Bar panel + Country -> State/City cascading Quick Jumps."""
+    # Row 1: Search bar + Country Quick Jump + State/City Quick Jump
+    c_search, c_country, c_city = st.columns([2.4, 1.3, 1.8], gap="small")
 
     with c_search:
         search_text = st.text_input(
-            "🔍 Search Place (Country, City, or Area)",
-            placeholder="e.g. India, Indore, Bhopal, Vijay Nagar, Chicago...",
+            "🔍 Search Place / Landmark / Address",
+            placeholder="e.g. Prestige, Vijay Nagar, Indore  or  Bhopal, MP...",
             key=f"{key_prefix}_search_input",
         )
-    with c_preset:
-        preset_choice = st.selectbox(
-            "📍 Quick Jump",
-            PRESET_LABELS,
+    with c_country:
+        selected_country = st.selectbox(
+            "🌍 Quick Jump (Country)",
+            COUNTRY_NAMES,
             index=0,
-            key=f"{key_prefix}_preset_select",
+            key=f"{key_prefix}_country_select",
         )
+
+    city_entries = COUNTRY_HIERARCHY[selected_country]
+    city_labels = [label for label, _ in city_entries]
+    city_query_map = dict(city_entries)
+
+    last_country_key = f"{key_prefix}_last_country"
+    city_state_key = f"{key_prefix}_city_select"
+    if st.session_state.get(last_country_key) != selected_country:
+        st.session_state[last_country_key] = selected_country
+        st.session_state[city_state_key] = city_labels[0]
+
+    with c_city:
+        selected_city_label = st.selectbox(
+            f"🏙️ State / City ({selected_country})",
+            city_labels,
+            key=city_state_key,
+        )
+
+    # Row 2: Layer filter + Real-World Map Style
+    c_layer, c_style = st.columns([1, 1], gap="small")
     with c_layer:
         fraud_layer = st.selectbox(
             "💳 Map & Fraud Layer",
@@ -496,12 +708,31 @@ def render_location_search_bar(key_prefix: str = "geo") -> tuple[dict, str, str,
             key=f"{key_prefix}_style_select",
         )
 
-    effective_query = search_text.strip() if search_text.strip() else preset_choice
+    if search_text.strip():
+        effective_query = search_text.strip()
+        mode_note = f'Search match for "{effective_query}" (clear search box to use Quick Jump)'
+    else:
+        effective_query = city_query_map.get(selected_city_label, selected_country)
+        mode_note = f"Quick Jump: {selected_country} → {selected_city_label}"
+
     loc = geocode_place(effective_query)
 
     if not loc.get("found"):
         st.warning(f"Could not locate '{effective_query}' on OpenStreetMap. Falling back to Chicago.")
         loc = geocode_place("chicago")
+
+    # Search panel output banner showing exact resolved address & matches
+    st.markdown(
+        _clean_html(f"""
+        <div style="background:rgba(0,212,255,0.06); border:1px solid rgba(0,212,255,0.22);
+                    border-left:3px solid #00d4ff; border-radius:10px; padding:0.7rem 1rem;
+                    margin:0.35rem 0 0.6rem; font-size:0.86rem; color:#e8eaf6;">
+            <strong style="color:#00d4ff;">📍 Resolved Place:</strong> {loc['name']}
+            <div style="color:#8892b0; font-size:0.78rem; margin-top:0.2rem;">{mode_note}</div>
+        </div>
+        """),
+        unsafe_allow_html=True,
+    )
 
     info_row(
         stat_badge("Location", loc["short_name"], "#00d4ff"),
@@ -509,6 +740,10 @@ def render_location_search_bar(key_prefix: str = "geo") -> tuple[dict, str, str,
         stat_badge("Zoom", f"{loc['zoom']:.1f}x", "#10b981"),
         stat_badge("Source", loc.get("source", "OpenStreetMap"), "#f59e0b"),
     )
+
+    if loc.get("matches") and len(loc["matches"]) > 1:
+        st.caption("Other matching locations: " + "  |  ".join(loc["matches"][1:3]))
+
     if not loc.get("is_chicago"):
         st.caption(
             f"Showing real-world OpenStreetMap view for **{loc['name']}** with trained "
@@ -602,7 +837,7 @@ def render_place_fraud_results(loc: dict, tx_df: pd.DataFrame, fraud_layer: str)
     with k2:
         st.markdown(
             kpi_card(
-                f"Bank Transfer Frauds",
+                "Bank Transfer Frauds",
                 f"{len(bank_frauds):,}",
                 icon="🏦",
                 color="#ef4444",
@@ -714,7 +949,6 @@ def render_place_fraud_results(loc: dict, tx_df: pd.DataFrame, fraud_layer: str)
             )
             st.plotly_chart(fig_amt, use_container_width=True)
 
-    # Place-specific transaction records table
     show_cols = [
         "area", "fraud_channel", "amount", "oldbalanceOrg", "newbalanceOrig",
         "xgb_prob", "status", "latitude", "longitude",
@@ -730,7 +964,7 @@ def render_place_fraud_results(loc: dict, tx_df: pd.DataFrame, fraud_layer: str)
     st.download_button(
         f"⬇️ Download {loc['short_name']} Fraud Report (CSV)",
         csv_bytes,
-        f"cybersight_{loc['short_name'].lower().replace(' ', '_')}_frauds.csv",
+        f"cybersight_{loc['short_name'].lower().replace(' ', '_').replace(',', '')}_frauds.csv",
         "text/csv",
         key=f"dl_frauds_{loc['short_name']}",
     )
