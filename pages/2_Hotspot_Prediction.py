@@ -15,6 +15,16 @@ import pydeck as pdk
 
 from utils.styles import inject_css, page_header, section_divider, kpi_card, alert_box, stat_badge, chart_box_open, chart_box_close, info_row
 from utils.data_loader import load_chicago_crimes, load_hotspot_grid
+from utils.geo_search import (
+    PLOTLY_MAP_CONFIG,
+    PYDECK_STYLE_MAP,
+    add_fraud_markers_to_map,
+    build_place_crime_points,
+    build_place_hotspot_grid,
+    get_place_fraud_transactions,
+    render_location_search_bar,
+    render_place_fraud_results,
+)
 from config import cyber_layout, CRIME_MODEL_PATH, HOTSPOT_GRID_PATH
 
 st.set_page_config(page_title="Hotspot Prediction — CyberSight", page_icon="🗺️", layout="wide")
@@ -46,8 +56,6 @@ with st.sidebar:
                                 ["Monday","Tuesday","Wednesday","Thursday",
                                  "Friday","Saturday","Sunday"], index=0)
     top_n       = st.slider("Top N Hotspot Zones", 5, 30, 10)
-    map_style   = st.selectbox("Map Style",
-                                ["carto-darkmatter","carto-positron","open-street-map"])
     show_pydeck = st.checkbox("Show 3-D HexLayer (PyDeck)", value=True)
     st.markdown("---")
     if grid_ok:
@@ -56,6 +64,10 @@ with st.sidebar:
 
 dow_map = {"Monday":0,"Tuesday":1,"Wednesday":2,"Thursday":3,"Friday":4,"Saturday":5,"Sunday":6}
 pred_dow_int = dow_map[pred_dow]
+
+# ── Real-world location search & filter bar ───────────────────────────────────
+section_divider("REAL-WORLD LOCATION SEARCH & FRAUD FILTER")
+loc, map_style, _style_label, fraud_layer = render_location_search_bar(key_prefix="hotspot_geo")
 
 # ── Run prediction ─────────────────────────────────────────────────────────────
 if grid_ok:
@@ -75,6 +87,7 @@ if grid_ok:
     else:
         pred_grid["predicted_risk"] = pred_grid["risk_score"]
 
+    pred_grid = build_place_hotspot_grid(pred_grid, loc)
     pred_grid["risk_level"] = pd.cut(
         pred_grid["predicted_risk"],
         bins=[0, 0.25, 0.50, 0.75, 1.01],
@@ -83,6 +96,16 @@ if grid_ok:
     pred_grid = pred_grid.sort_values("predicted_risk", ascending=False)
 else:
     pred_grid = pd.DataFrame()
+
+place_tx = get_place_fraud_transactions(
+    loc["name"].lower(),
+    loc["lat"],
+    loc["lon"],
+    loc["lat_span"],
+    loc["lon_span"],
+    tuple(loc.get("sub_areas", [])),
+)
+place_crimes = build_place_crime_points(crime_df, loc, max_rows=20000) if not crime_df.empty else pd.DataFrame()
 
 # ── KPIs ───────────────────────────────────────────────────────────────────────
 c1, c2, c3, c4 = st.columns(4)
@@ -112,40 +135,79 @@ tab_map, tab_rank, tab_hist = st.tabs(["🗺️ Hotspot Map", "🏆 Top Risk Zon
 
 with tab_map:
     if not pred_grid.empty:
-        st.markdown(chart_box_open("Predicted Crime Density Map", "#ef4444", "🗺️"), unsafe_allow_html=True)
-        section_divider("PREDICTED CRIME DENSITY MAP")
-        fig_density = px.scatter_map(
-            pred_grid.head(3000),
-            lat="lat_bin", lon="lon_bin",
-            color="predicted_risk", size="total_crimes", size_max=20,
-            zoom=9.5, center={"lat":41.878,"lon":-87.630},
-            map_style=map_style,
-            color_continuous_scale=["#10b981","#f59e0b","#ef4444"],
-            opacity=0.75,
-            hover_data={"lat_bin":True,"lon_bin":True,
-                        "predicted_risk":":.3f","total_crimes":True,"risk_level":True},
-            labels={"predicted_risk":"Risk Score","total_crimes":"Historical Crimes"},
-        )
-        fig_density.update_layout(
-            paper_bgcolor="#0d1724", margin=dict(t=0,r=0,b=0,l=0), height=480,
-            coloraxis_colorbar=dict(
-                title=dict(text="Risk", font=dict(color="#8892b0")),
-                tickfont=dict(color="#e8eaf6"),
-                bgcolor="#0d1724", bordercolor="#1a2535",
-            ),
-        )
-        st.plotly_chart(fig_density, use_container_width=True)
+        st.markdown(chart_box_open(f"Predicted Crime & Fraud Map — {loc['short_name']}", "#ef4444", "🗺️"), unsafe_allow_html=True)
+        section_divider(f"PREDICTED CRIME & FRAUD DENSITY MAP — {loc['short_name'].upper()}")
+        hover_cols = {
+            "lat_bin": True,
+            "lon_bin": True,
+            "predicted_risk": ":.3f",
+            "total_crimes": True,
+            "risk_level": True,
+        }
+        if "area" in pred_grid.columns:
+            hover_cols["area"] = True
+
+        if fraud_layer in ("Cash Fraud (CASH_OUT) Only", "Bank Transfer (TRANSFER) Only"):
+            fig_density = go.Figure()
+            fig_density = add_fraud_markers_to_map(fig_density, place_tx, fraud_layer)
+            fig_density.update_layout(
+                map=dict(
+                    style=map_style,
+                    center=dict(lat=loc["lat"], lon=loc["lon"]),
+                    zoom=loc["zoom"],
+                ),
+                paper_bgcolor="#0d1724",
+                margin=dict(t=0, r=0, b=0, l=0),
+                height=500,
+                legend=dict(
+                    bgcolor="rgba(10,14,26,0.8)",
+                    font=dict(color="#e8eaf6"),
+                    x=0.01,
+                    y=0.99,
+                ),
+            )
+        else:
+            fig_density = px.scatter_map(
+                pred_grid.head(3000),
+                lat="lat_bin", lon="lon_bin",
+                color="predicted_risk", size="total_crimes", size_max=18,
+                zoom=loc["zoom"], center={"lat": loc["lat"], "lon": loc["lon"]},
+                map_style=map_style,
+                color_continuous_scale=["#10b981","#f59e0b","#ef4444"],
+                opacity=0.65,
+                hover_data=hover_cols,
+                labels={"predicted_risk":"Risk Score","total_crimes":"Historical Crimes","area":"Zone"},
+            )
+            fig_density = add_fraud_markers_to_map(fig_density, place_tx, fraud_layer)
+            fig_density.update_layout(
+                paper_bgcolor="#0d1724", margin=dict(t=0,r=0,b=0,l=0), height=500,
+                coloraxis_colorbar=dict(
+                    title=dict(text="Risk", font=dict(color="#8892b0")),
+                    tickfont=dict(color="#e8eaf6"),
+                    bgcolor="#0d1724", bordercolor="#1a2535",
+                ),
+                legend=dict(
+                    bgcolor="rgba(10,14,26,0.8)",
+                    font=dict(color="#e8eaf6"),
+                    x=0.01,
+                    y=0.99,
+                ),
+            )
+        st.plotly_chart(fig_density, use_container_width=True, config=PLOTLY_MAP_CONFIG)
         st.markdown(chart_box_close(), unsafe_allow_html=True)
 
-        if show_pydeck and not crime_df.empty:
-            st.markdown(chart_box_open("3-D Hex Layer — Historical Crime Density", "#7c3aed", "🧊"), unsafe_allow_html=True)
-            section_divider("3-D HEX LAYER (PyDeck) — HISTORICAL CRIME DENSITY")
-            map_data = (crime_df.dropna(subset=["latitude","longitude"])
+        render_place_fraud_results(loc, place_tx, fraud_layer)
+
+        if show_pydeck and not place_crimes.empty:
+            st.markdown(chart_box_open(f"3-D Hex Layer — {loc['short_name']}", "#7c3aed", "🧊"), unsafe_allow_html=True)
+            section_divider(f"3-D HEX LAYER (PyDeck) — {loc['short_name'].upper()}")
+            map_data = (place_crimes.dropna(subset=["latitude","longitude"])
                         [["latitude","longitude"]].head(50000)
                         .rename(columns={"latitude":"lat","longitude":"lon"}))
+            hex_radius = max(120, min(25000, int(loc["lat_span"] * 2200)))
             hex_layer = pdk.Layer(
                 "HexagonLayer", data=map_data,
-                get_position=["lon","lat"], radius=300,
+                get_position=["lon","lat"], radius=hex_radius,
                 elevation_scale=4, elevation_range=[0, 1000],
                 extruded=True, pickable=True, auto_highlight=True,
                 color_range=[
@@ -153,12 +215,14 @@ with tab_map:
                     [239,68,68,220],[185,28,28,255],
                 ],
             )
-            view_state = pdk.ViewState(latitude=41.878, longitude=-87.630,
-                                       zoom=10, pitch=45, bearing=-15)
+            view_state = pdk.ViewState(
+                latitude=loc["lat"], longitude=loc["lon"],
+                zoom=min(loc["zoom"], 13.0), pitch=45, bearing=-15,
+            )
             st.pydeck_chart(pdk.Deck(
                 layers=[hex_layer], initial_view_state=view_state,
                 map_provider="carto",
-                map_style="dark",
+                map_style=PYDECK_STYLE_MAP.get(map_style, "dark"),
                 tooltip={"text":"Crimes: {elevationValue}"},
             ), use_container_width=True)
             st.markdown(chart_box_close(), unsafe_allow_html=True)
@@ -166,14 +230,17 @@ with tab_map:
         st.info("Train models first to see the prediction map.")
 
 with tab_rank:
-    st.markdown(chart_box_open(f"Top {top_n} High-Risk Zones", "#ef4444", "🏆"), unsafe_allow_html=True)
-    section_divider(f"TOP {top_n} HIGH-RISK ZONES")
+    st.markdown(chart_box_open(f"Top {top_n} High-Risk Zones — {loc['short_name']}", "#ef4444", "🏆"), unsafe_allow_html=True)
+    section_divider(f"TOP {top_n} HIGH-RISK ZONES — {loc['short_name'].upper()}")
     if not pred_grid.empty:
-        top_zones = pred_grid.head(top_n)[["lat_bin","lon_bin","predicted_risk",
-                                           "total_crimes","violent_crimes","risk_level"]].copy()
+        rank_cols = (["area"] if "area" in pred_grid.columns else []) + [
+            "lat_bin", "lon_bin", "predicted_risk", "total_crimes", "violent_crimes", "risk_level"
+        ]
+        top_zones = pred_grid.head(top_n)[rank_cols].copy()
         top_zones.index = range(1, len(top_zones)+1)
-        top_zones.columns = ["Latitude","Longitude","Risk Score",
-                               "Historical Crimes","Violent Crimes","Risk Level"]
+        top_zones.columns = (["Area / Zone"] if "area" in pred_grid.columns else []) + [
+            "Latitude", "Longitude", "Risk Score", "Historical Crimes", "Violent Crimes", "Risk Level"
+        ]
         top_zones["Risk Score"] = top_zones["Risk Score"].round(4)
 
         def color_risk(val):
@@ -192,25 +259,25 @@ with tab_rank:
         fig_rank.update_coloraxes(showscale=False)
         fig_rank.update_layout(**cyber_layout(
             height=300,
-            title=dict(text="Risk Score Ranking", font=dict(size=13,color="#8892b0")),
+            title=dict(text=f"Risk Score Ranking — {loc['short_name']}", font=dict(size=13,color="#8892b0")),
             yaxis_title="Zone Rank", xaxis_title="Predicted Risk Score",
         ))
         st.plotly_chart(fig_rank, use_container_width=True)
         st.markdown(chart_box_close(), unsafe_allow_html=True)
 
 with tab_hist:
-    st.markdown(chart_box_open("Historical Crime Density", "#00d4ff", "📊"), unsafe_allow_html=True)
-    section_divider("HISTORICAL CRIME DENSITY — ALL YEARS")
-    if not crime_df.empty:
-        yr_sel  = st.selectbox("Select Year", sorted(crime_df["year"].unique(), reverse=True))
-        yr_data = crime_df[crime_df["year"]==yr_sel].dropna(subset=["latitude","longitude"])
+    st.markdown(chart_box_open(f"Historical Crime Density — {loc['short_name']}", "#00d4ff", "📊"), unsafe_allow_html=True)
+    section_divider(f"HISTORICAL CRIME DENSITY — {loc['short_name'].upper()}")
+    if not place_crimes.empty:
+        yr_sel  = st.selectbox("Select Year", sorted(place_crimes["year"].unique(), reverse=True))
+        yr_data = place_crimes[place_crimes["year"]==yr_sel].dropna(subset=["latitude","longitude"])
         if len(yr_data):
             fig_hist = px.density_map(
                 yr_data.head(20000), lat="latitude", lon="longitude",
-                radius=15, zoom=10, center={"lat":41.878,"lon":-87.630},
+                radius=15, zoom=loc["zoom"], center={"lat": loc["lat"], "lon": loc["lon"]},
                 map_style=map_style, color_continuous_scale="Inferno", opacity=0.75,
             )
             fig_hist.update_layout(paper_bgcolor="#0d1724",
                                    margin=dict(t=0,r=0,b=0,l=0), height=460,
                                    coloraxis_showscale=False)
-            st.plotly_chart(fig_hist, use_container_width=True)
+            st.plotly_chart(fig_hist, use_container_width=True, config=PLOTLY_MAP_CONFIG)

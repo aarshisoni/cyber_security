@@ -13,6 +13,14 @@ import plotly.graph_objects as go
 
 from utils.styles import inject_css, page_header, section_divider, kpi_card, stat_badge, chart_box_open, chart_box_close, info_row
 from utils.data_loader import load_chicago_crimes, load_crime_stats
+from utils.geo_search import (
+    PLOTLY_MAP_CONFIG,
+    add_fraud_markers_to_map,
+    build_place_crime_points,
+    get_place_fraud_transactions,
+    render_location_search_bar,
+    render_place_fraud_results,
+)
 from config import cyber_layout, CYBER_AXIS
 
 st.set_page_config(page_title="Crime Analysis — CyberSight", page_icon="🔍", layout="wide")
@@ -163,26 +171,74 @@ with tab1:
 
 # ─── TAB 2: Geography ──────────────────────────────────────────────────────────
 with tab2:
-    st.markdown(chart_box_open("Crime Hotspot Map — Chicago", "#00d4ff", "🗺️"), unsafe_allow_html=True)
-    section_divider("CRIME HOTSPOT MAP — CHICAGO")
-    map_df = fdf.dropna(subset=["latitude","longitude"]).head(max_rows)
+    section_divider("REAL-WORLD LOCATION SEARCH & GEOGRAPHICAL MAP")
+    loc, map_style, _style_label, fraud_layer = render_location_search_bar(key_prefix="crime_geo")
+
+    map_df = build_place_crime_points(fdf, loc, max_rows=max_rows)
+    place_tx = get_place_fraud_transactions(
+        loc["name"].lower(),
+        loc["lat"],
+        loc["lon"],
+        loc["lat_span"],
+        loc["lon_span"],
+        tuple(loc.get("sub_areas", [])),
+    )
+
+    st.markdown(chart_box_open(f"Crime & Fraud Map — {loc['short_name']}", "#00d4ff", "🗺️"), unsafe_allow_html=True)
+    section_divider(f"CRIME & FRAUD HOTSPOT MAP — {loc['short_name'].upper()}")
     if len(map_df):
-        fig_map = px.density_map(
-            map_df, lat="latitude", lon="longitude",
-            radius=12, zoom=10, center={"lat":41.878,"lon":-87.630},
-            map_style="carto-darkmatter", opacity=0.7,
-            color_continuous_scale="Inferno",
-        )
-        fig_map.update_layout(
-            paper_bgcolor="#0d1724", margin=dict(t=0,r=0,b=0,l=0),
-            height=500, coloraxis_showscale=False,
-        )
-        st.plotly_chart(fig_map, use_container_width=True)
+        if fraud_layer in ("Cash Fraud (CASH_OUT) Only", "Bank Transfer (TRANSFER) Only"):
+            fig_map = go.Figure()
+            fig_map = add_fraud_markers_to_map(fig_map, place_tx, fraud_layer)
+            fig_map.update_layout(
+                map=dict(
+                    style=map_style,
+                    center=dict(lat=loc["lat"], lon=loc["lon"]),
+                    zoom=loc["zoom"],
+                ),
+                paper_bgcolor="#0d1724",
+                margin=dict(t=0, r=0, b=0, l=0),
+                height=520,
+                legend=dict(
+                    bgcolor="rgba(10,14,26,0.8)",
+                    font=dict(color="#e8eaf6"),
+                    x=0.01,
+                    y=0.99,
+                ),
+            )
+        else:
+            fig_map = px.density_map(
+                map_df,
+                lat="latitude",
+                lon="longitude",
+                radius=14 if loc["zoom"] >= 10 else 18,
+                zoom=loc["zoom"],
+                center={"lat": loc["lat"], "lon": loc["lon"]},
+                map_style=map_style,
+                opacity=0.72,
+                color_continuous_scale="Inferno",
+            )
+            fig_map = add_fraud_markers_to_map(fig_map, place_tx, fraud_layer)
+            fig_map.update_layout(
+                paper_bgcolor="#0d1724",
+                margin=dict(t=0, r=0, b=0, l=0),
+                height=520,
+                coloraxis_showscale=False,
+                legend=dict(
+                    bgcolor="rgba(10,14,26,0.8)",
+                    font=dict(color="#e8eaf6"),
+                    x=0.01,
+                    y=0.99,
+                ),
+            )
+        st.plotly_chart(fig_map, use_container_width=True, config=PLOTLY_MAP_CONFIG)
     st.markdown(chart_box_close(), unsafe_allow_html=True)
 
-    st.markdown(chart_box_open("Crimes by District", "#10b981", "🏙️"), unsafe_allow_html=True)
-    section_divider("CRIMES BY DISTRICT")
-    if "district" in fdf.columns:
+    render_place_fraud_results(loc, place_tx, fraud_layer)
+
+    if loc.get("is_chicago") and "district" in fdf.columns:
+        st.markdown(chart_box_open("Crimes by District", "#10b981", "🏙️"), unsafe_allow_html=True)
+        section_divider("CRIMES BY DISTRICT")
         dist_cnt = (fdf.groupby("district")
                     .agg(total=("id","count"), arrests=("arrest","sum"))
                     .reset_index())
@@ -199,7 +255,28 @@ with tab2:
             legend=dict(orientation="h", y=-0.25),
         ))
         st.plotly_chart(fig5, use_container_width=True)
-    st.markdown(chart_box_close(), unsafe_allow_html=True)
+        st.markdown(chart_box_close(), unsafe_allow_html=True)
+    elif "area" in map_df.columns:
+        st.markdown(chart_box_open(f"Crime Incidents by Zone — {loc['short_name']}", "#10b981", "🏙️"), unsafe_allow_html=True)
+        section_divider(f"CRIME INCIDENTS BY ZONE — {loc['short_name'].upper()}")
+        area_cnt = (map_df.groupby("area")
+                    .agg(total=("id","count"), arrests=("arrest","sum"))
+                    .reset_index()
+                    .sort_values("total", ascending=False))
+        fig5 = go.Figure()
+        fig5.add_trace(go.Bar(name="Total", x=area_cnt["area"],
+                              y=area_cnt["total"], marker_color="#00d4ff", opacity=0.85))
+        fig5.add_trace(go.Bar(name="Arrests", x=area_cnt["area"],
+                              y=area_cnt["arrests"], marker_color="#10b981", opacity=0.85))
+        fig5.update_layout(**cyber_layout(
+            barmode="overlay", height=320,
+            title=dict(text=f"Crime Volume by Sub-Area ({loc['short_name']})", font=dict(size=13,color="#8892b0")),
+            xaxis=dict(tickangle=-25, **CYBER_AXIS), yaxis_title="Count",
+            legend=dict(orientation="h", y=-0.3),
+            margin=dict(t=40, r=20, b=80, l=55),
+        ))
+        st.plotly_chart(fig5, use_container_width=True)
+        st.markdown(chart_box_close(), unsafe_allow_html=True)
 
 # ─── TAB 3: Temporal ───────────────────────────────────────────────────────────
 with tab3:
